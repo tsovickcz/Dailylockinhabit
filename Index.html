@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habits 2027</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #0f172a; color: #e2e8f0; padding: 16px; max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 8px 0 2px; }
+  .date { color: #94a3b8; font-size: 14px; margin-bottom: 16px; }
+  .habit { display: flex; align-items: center; gap: 12px; background: #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+  .check { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #475569; background: transparent; color: white; font-size: 18px; cursor: pointer; flex-shrink: 0; }
+  .check.done { background: #22c55e; border-color: #22c55e; }
+  .info { flex: 1; }
+  .name { font-size: 16px; }
+  .streak { font-size: 13px; color: #f59e0b; margin-top: 2px; }
+  .del { background: none; border: none; color: #64748b; font-size: 18px; cursor: pointer; }
+  .add { display: flex; gap: 8px; margin: 16px 0; }
+  .add input { flex: 1; padding: 12px; border-radius: 10px; border: none; background: #1e293b; color: white; font-size: 16px; }
+  .add button { padding: 12px 16px; border-radius: 10px; border: none; background: #3b82f6; color: white; font-size: 16px; cursor: pointer; }
+  h2 { font-size: 16px; margin: 24px 0 8px; color: #94a3b8; }
+  .stat { background: #1e293b; border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+  .up { color: #22c55e; } .down { color: #ef4444; } .same { color: #94a3b8; }
+  .empty { color: #64748b; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<h1>Habits 2027</h1>
+<div class="date" id="today"></div>
+
+<div id="list"></div>
+
+<div class="add">
+  <input id="newHabit" placeholder="New habit, e.g. Make my bed">
+  <button onclick="addHabit()">Add</button>
+</div>
+
+<h2>This week vs last week</h2>
+<div id="stats"></div>
+
+<script>
+const KEY = 'habits-v1';
+let data = JSON.parse(localStorage.getItem(KEY) || '{"habits":[]}');
+
+function save() { localStorage.setItem(KEY, JSON.stringify(data)); }
+
+function dateStr(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
+}
+
+function daysAgo(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return dateStr(d);
+}
+
+const todayKey = dateStr(new Date());
+
+function addHabit() {
+  const input = document.getElementById('newHabit');
+  const name = input.value.trim();
+  if (!name) return;
+  data.habits.push({ id: Date.now(), name: name, done: [] });
+  input.value = '';
+  save(); render();
+}
+
+function removeHabit(id) {
+  if (!confirm('Delete this habit and its history?')) return;
+  data.habits = data.habits.filter(h => h.id !== id);
+  save(); render();
+}
+
+function toggle(id) {
+  const h = data.habits.find(h => h.id === id);
+  const i = h.done.indexOf(todayKey);
+  if (i >= 0) h.done.splice(i, 1); else h.done.push(todayKey);
+  save(); render();
+}
+
+// Streak = consecutive days ending today (or yesterday, if today isn't done yet)
+function streak(h) {
+  const set = new Set(h.done);
+  let n = set.has(todayKey) ? 0 : 1;
+  let count = 0;
+  while (set.has(daysAgo(n))) { count++; n++; }
+  return count;
+}
+
+// Count completions in a window of 7 days, starting `offset` days back
+function weekCount(h, offset) {
+  const set = new Set(h.done);
+  let c = 0;
+  for (let i = offset; i < offset + 7; i++) if (set.has(daysAgo(i))) c++;
+  return c;
+}
+
+function streakText(n) {
+  if (n === 0) return 'No streak yet. Start today!';
+  if (n < 3) return '🔥 ' + n + (n === 1 ? ' day' : ' days');
+  if (n < 7) return '🔥 ' + n + ' days in a row. Keep going!';
+  return '🔥 ' + n + ' days straight. You are on fire!';
+}
+
+function render() {
+  document.getElementById('today').textContent =
+    new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+
+  const list = document.getElementById('list');
+  if (!data.habits.length) {
+    list.innerHTML = '<div class="empty">No habits yet. Add your first one below.</div>';
+  } else {
+    list.innerHTML = data.habits.map(h => {
+      const done = h.done.includes(todayKey);
+      return '<div class="habit">' +
+        '<button class="check ' + (done ? 'done' : '') + '" onclick="toggle(' + h.id + ')">' + (done ? '✓' : '') + '</button>' +
+        '<div class="info"><div class="name">' + h.name + '</div>' +
+        '<div class="streak">' + streakText(streak(h)) + '</div></div>' +
+        '<button class="del" onclick="removeHabit(' + h.id + ')">✕</button>' +
+        '</div>';
+    }).join('');
+  }
+
+  const stats = document.getElementById('stats');
+  if (!data.habits.length) { stats.innerHTML = ''; return; }
+  stats.innerHTML = data.habits.map(h => {
+    const thisW = weekCount(h, 0);
+    const lastW = weekCount(h, 7);
+    const diff = thisW - lastW;
+    let cls = 'same', txt = 'same as last week';
+    if (diff > 0) { cls = 'up'; txt = '▲ ' + diff + ' more'; }
+    if (diff < 0) { cls = 'down'; txt = '▼ ' + Math.abs(diff) + ' fewer'; }
+    return '<div class="stat"><span>' + h.name + '</span>' +
+      '<span>' + thisW + '/7 vs ' + lastW + '/7 <span class="' + cls + '">' + txt + '</span></span></div>';
+  }).join('');
+}
+
+document.getElementById('newHabit').addEventListener('keydown', e => { if (e.key === 'Enter') addHabit(); });
+render();
+</script>
+</body>
+</html>
